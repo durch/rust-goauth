@@ -99,11 +99,22 @@ impl Error for TokenErr {
     }
 }
 
-#[derive(Eq, PartialEq, Serialize, Deserialize, Debug, Clone)]
+#[derive(Eq, PartialEq, Serialize, Deserialize, Clone)]
 pub struct Token {
     access_token: String,
     token_type: String,
     expires_in: u32,
+}
+
+/// Redacts the access token so that logging a token does not disclose it.
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Token")
+            .field("access_token", &"[REDACTED]")
+            .field("token_type", &self.token_type)
+            .field("expires_in", &self.expires_in)
+            .finish()
+    }
 }
 
 impl std::fmt::Display for Token {
@@ -136,6 +147,26 @@ impl FromStr for Token {
         match serde_json::from_str(s) {
             Ok(x) => Ok(x),
             Err(e) => Err(e.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_redacts_access_token() {
+        let token = Token {
+            access_token: "access-token-sentinel".to_string(),
+            token_type: "Bearer".to_string(),
+            expires_in: 3600,
+        };
+
+        for output in [format!("{token:?}"), format!("{token:#?}")] {
+            assert!(!output.contains("access-token-sentinel"));
+            assert!(output.contains("[REDACTED]"));
+            assert!(output.contains("Bearer"));
         }
     }
 }

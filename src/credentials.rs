@@ -5,7 +5,7 @@ use std::io::prelude::*;
 
 use std::str::FromStr;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Credentials {
     #[serde(rename = "type")]
     t: String,
@@ -19,6 +19,27 @@ pub struct Credentials {
     pub(crate) token_uri: String,
     auth_provider_x509_cert_url: String,
     client_x509_cert_url: String,
+}
+
+/// Redacts the private key so that logging credentials does not disclose it.
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("t", &self.t)
+            .field("project_id", &self.project_id)
+            .field("private_key_id", &self.private_key_id)
+            .field("private_key", &"[REDACTED]")
+            .field("client_email", &self.client_email)
+            .field("client_id", &self.client_id)
+            .field("auth_uri", &self.auth_uri)
+            .field("token_uri", &self.token_uri)
+            .field(
+                "auth_provider_x509_cert_url",
+                &self.auth_provider_x509_cert_url,
+            )
+            .field("client_x509_cert_url", &self.client_x509_cert_url)
+            .finish()
+    }
 }
 
 impl Credentials {
@@ -52,5 +73,23 @@ impl FromStr for Credentials {
     type Err = GoErr;
     fn from_str(s: &str) -> Result<Self, GoErr> {
         Ok(serde_json::from_str(s)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_redacts_private_key() {
+        let mut credentials =
+            Credentials::from_file("dummy_credentials_file_for_tests.json").unwrap();
+        credentials.private_key = "private-key-sentinel".to_string();
+
+        for output in [format!("{credentials:?}"), format!("{credentials:#?}")] {
+            assert!(!output.contains("private-key-sentinel"));
+            assert!(output.contains("[REDACTED]"));
+            assert!(output.contains(&credentials.client_email));
+        }
     }
 }

@@ -18,6 +18,9 @@ use time::{Duration, OffsetDateTime};
 /// against the expected time the currently stored token will expire. If it
 /// is within the `refresh_buffer` window, it will fetch a new token, store
 /// that (along with the new expired time), and return the new token.
+///
+/// If the server issues a token that expires sooner than `refresh_buffer`, the
+/// token is returned and the next request fetches a new one.
 pub struct TokenFetcher {
     jwt: Arc<Mutex<Jwt<JwtClaims>>>,
     credentials: Credentials,
@@ -88,12 +91,8 @@ impl TokenFetcher {
         let token = get_token_with_client_and_body(jwt_body, &self.credentials)?;
         let expires_in = Duration::new(token.expires_in().into(), 0);
 
-        assert!(
-            expires_in >= self.refresh_buffer,
-            "Received a token whose expires_in is less than the configured refresh buffer!"
-        );
-
-        let refresh_at = now + (expires_in - self.refresh_buffer);
+        // The server chooses `expires_in`, so it can be shorter than the buffer.
+        let refresh_at = now + (expires_in - self.refresh_buffer).max(Duration::ZERO);
         let token_state = TokenState {
             token: token.clone(),
             refresh_at,
@@ -226,6 +225,26 @@ mod tests {
 
         // this should refresh
         fetcher.fetch_token().unwrap();
+
+        mock.assert();
+    }
+
+    #[test]
+    fn token_shorter_than_buffer_is_returned_then_refreshed() {
+        let (jwt, credentials) = get_mocks();
+
+        let fetcher = TokenFetcher::new(jwt, credentials, 60);
+
+        let (expected_token, json) = token_json("token", "Bearer", 1);
+
+        let mock = mock("POST", "/")
+            .with_status(200)
+            .with_body(json)
+            .expect(2) // never considered fresh, so each call fetches
+            .create();
+
+        assert!(fetcher.fetch_token().unwrap() == expected_token);
+        assert!(fetcher.fetch_token().unwrap() == expected_token);
 
         mock.assert();
     }
